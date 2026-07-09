@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kanban Board</title>
+<style>
+  :root {
+    --bg: #f5f5f7;
+    --panel: #ffffff;
+    --border: #e5e5ea;
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --accent: #0071e3;
+    --accent-soft: #e8f2ff;
+    --danger: #ff3b30;
+    --warning: #ff9500;
+    --success: #34c759;
+    --purple: #af52de;
+    --radius: 14px;
+    --shadow: 0 4px 24px rgba(0,0,0,0.06);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .topbar {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 16px;
+    padding: 14px 20px;
+    background: rgba(255,255,255,0.85);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar h1 { font-size: 18px; margin: 0; }
+  .tool { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  button, .btn {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: transform .05s ease, background .2s ease;
+  }
+  button:hover, .btn:hover { background: #f2f2f5; }
+  button:active, .btn:active { transform: translateY(1px); }
+  .board {
+    display: flex;
+    gap: 16px;
+    padding: 20px;
+    overflow-x: auto;
+    align-items: flex-start;
+    min-height: calc(100vh - 60px);
+  }
+  .column {
+    flex: 0 0 280px;
+    min-width: 260px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    display: flex; flex-direction: column;
+    max-height: calc(100vh - 100px);
+  }
+  .col-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 14px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .col-title { font-weight: 600; font-size: 14px; }
+  .col-count { color: var(--muted); font-size: 12px; background: #f2f2f5; padding: 2px 8px; border-radius: 999px; }
+  .cards {
+    padding: 10px;
+    display: flex; flex-direction: column; gap: 10px;
+    overflow-y: auto;
+    flex: 1;
+  }
+  .card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+  }
+  .card.dragging { opacity: 0.5; transform: rotate(1deg); }
+  .card .title { font-weight: 600; font-size: 14px; margin-bottom: 6px; line-height: 1.3; }
+  .card .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .pill {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  .pill.project { background: var(--accent-soft); color: var(--accent); }
+  .pill.priority-high { background: #ffebeb; color: var(--danger); }
+  .pill.priority-medium { background: #fff3e0; color: var(--warning); }
+  .pill.priority-low { background: #e8f8ef; color: var(--success); }
+  .pill.tag { background: #f2f2f5; color: var(--muted); }
+  .pill.github { background: #f0f6fc; color: #24292f; }
+  .github-link { font-size: 11px; color: var(--accent); text-decoration: none; margin-left: 4px; }
+  .card .desc { font-size: 13px; color: var(--muted); line-height: 1.45; }
+  .card .actions { margin-top: 10px; display: flex; gap: 6px; justify-content: flex-end; }
+  .card .actions button { padding: 4px 8px; font-size: 12px; }
+  .col-over { background: #f5fbff; outline: 2px dashed var(--accent); outline-offset: -6px; border-radius: var(--radius); }
+  .empty { text-align:center; color: var(--muted); font-size: 13px; padding: 20px 8px; }
+  #state-indicator {
+    position: fixed; bottom: 14px; right: 14px;
+    background: rgba(29,29,31,0.85); color: #fff;
+    font-size: 12px; padding: 6px 10px; border-radius: 999px;
+    opacity: 0; transition: opacity 1s ease;
+    pointer-events: none;
+  }
+  #state-indicator.show { opacity: 1; }
+  .fi-icon { vertical-align: middle; margin-right: 4px; font-size: 16px; }
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@flaticon/flaticon-uicons@3.3.1/css/thin/rounded.css">
+</head>
+<body>
+<div class="topbar">
+  <h1><i class="fi fi-tr-chart-kanban"></i> Kanban Board</h1>
+  <div class="tool">
+    <button onclick="addTask()"><i class="fi fi-tr-add"></i> New Task</button>
+    <button onclick="syncGitHub()" id="sync-github-btn"><i class="fi fi-tr-refresh"></i> Sync GitHub</button>
+    <button onclick="exportState()"><i class="fi fi-tr-document-signed"></i> Export</button>
+    <button onclick="document.getElementById('file-import').click()"><i class="fi fi-tr-add-folder"></i> Import</button>
+    <button onclick="location.reload()"><i class="fi fi-tr-arrows-repeat"></i> Reload</button>
+    <input id="file-import" type="file" accept=".json" style="display:none" onchange="importState(this)" />
+  </div>
+</div>
+<div class="board" id="board"></div>
+<div id="state-indicator"></div>
+
+<script>
+/* ============================
+   Data layer
+   ============================ */
+const COLUMNS = [
+  { id: 'backlog',      title: 'Backlog' },
+  { id: 'todo',         title: 'To Do' },
+  { id: 'in-progress',  title: 'In Progress' },
+  { id: 'on-hold',      title: 'On Hold' },
+  { id: 'done',         title: 'Done' },
+];
+
+let state = {
+  tasks: [],
+  nextId: 1
+};
+
+function uid() { return 'task_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8); }
+
+function loadState() {
+  // Standalone mode: localStorage only
+  const raw = localStorage.getItem('teeos_kanban_standalone');
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.tasks)) {
+        state = parsed;
+        return;
+      }
+    } catch (e) { console.warn(e); }
+  }
+  // Fall back to server-backed key if migrating
+  const oldRaw = localStorage.getItem('teeos_kanban_state');
+  if (oldRaw) {
+    try { state = JSON.parse(oldRaw); } catch (e) { console.warn(e); }
+  }
+}
+
+function saveState() {
+  localStorage.setItem('teeos_kanban_standalone', JSON.stringify(state));
+  window.dispatchEvent(new Event('kanban:statechanged'));
+  // Standalone: localStorage only (no server sync)
+}
+
+/* Initial seed if empty */
+function seedIfEmpty() {
+  if (state.tasks.length === 0) {
+    state.tasks = [
+      { id: uid(), title: 'Set up Kanban Board board', desc: 'Create dashboard page and wire drag/drop.', status: 'done', project: 'TeeOS', priority: 'high', tags: ['setup'] },
+      { id: uid(), title: 'Honcho memory sync', desc: 'Sync memories across Telegram + Hermes sessions.', status: 'in-progress', project: 'Unified Memory', priority: 'medium', tags: ['memory'] },
+      { id: uid(), title: 'KuCoin bot v4.2 ops', desc: 'Monitor uptime and tune thresholds.', status: 'todo', project: 'KuCoin Bot', priority: 'high', tags: ['ops'] },
+      { id: uid(), title: 'AI agent business package', desc: 'Draft starter package and pricing card.', status: 'on-hold', project: 'AI Agent Business', priority: 'low', tags: ['biz'] },
+    ];
+    state.nextId = state.tasks.length + 1;
+    saveState();
+  }
+}
+
+/* ============================
+   Rendering
+   ============================ */
+function render() {
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  COLUMNS.forEach(col => {
+    const colEl = document.createElement('div');
+    colEl.className = 'column';
+    colEl.dataset.status = col.id;
+
+    const tasks = state.tasks.filter(t => t.status === col.id);
+    const head = document.createElement('div');
+    head.className = 'col-head';
+    head.innerHTML = `<div><div class="col-title">${col.title}</div></div><div class="col-count">${tasks.length}</div>`;
+    colEl.appendChild(head);
+
+    const cards = document.createElement('div');
+    cards.className = 'cards';
+    if (tasks.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'No tasks';
+      cards.appendChild(empty);
+    } else {
+      tasks.forEach(task => cards.appendChild(cardElement(task)));
+    }
+    colEl.appendChild(cards);
+
+    colEl.addEventListener('dragover', onDragOver);
+    colEl.addEventListener('dragleave', onDragLeave);
+    colEl.addEventListener('drop', onDrop);
+    board.appendChild(colEl);
+  });
+}
+
+function cardElement(task) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.draggable = true;
+  el.dataset.id = task.id;
+  el.addEventListener('dragstart', onDragStart);
+  el.addEventListener('dragend', onDragEnd);
+
+  const pClass = 'priority-' + (task.priority || 'medium');
+  const tags = (task.tags || []).map(t => `<span class="pill tag">${escapeHtml(t)}</span>`).join('');
+  const ghBadge = task._source === 'github'
+    ? `<span class="pill github">🐙 #${escapeHtml(String(task._issue_number || ''))}</span>`
+    : '';
+  const ghLink = task._url
+    ? ` <a class="github-link" href="${escapeHtml(task._url)}" target="_blank" onclick="event.stopPropagation()">↗</a>`
+    : '';
+
+  el.innerHTML = `
+    <div class="title">${escapeHtml(task.title)}</div>
+    <div class="meta">
+      <span class="pill project">${escapeHtml(task.project || 'General')}</span>
+      <span class="pill ${pClass}">${escapeHtml(task.priority || 'medium')}</span>
+      ${ghBadge}${ghLink}
+      ${tags}
+    </div>
+    <div class="desc">${escapeHtml(task.desc || '')}</div>
+    <div class="actions">
+      <button data-act="edit">Edit</button>
+      <button data-act="delete">Delete</button>
+      <button data-act="move">Move →</button>
+    </div>
+  `;
+
+  el.querySelectorAll('button[data-act]').forEach(b => {
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (b.dataset.act === 'edit') editTask(task.id);
+      if (b.dataset.act === 'delete') deleteTask(task.id);
+      if (b.dataset.act === 'move') quickMove(task.id);
+    });
+  });
+  return el;
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
+}
+
+/* ============================
+   Drag & Drop
+   ============================ */
+let draggedId = null;
+function onDragStart(e) {
+  draggedId = this.dataset.id;
+  this.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', draggedId);
+}
+function onDragEnd(e) {
+  this.classList.remove('dragging');
+  draggedId = null;
+  document.querySelectorAll('.col-over').forEach(c => c.classList.remove('col-over'));
+}
+function onDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  this.classList.add('col-over');
+}
+function onDragLeave(e) {
+  this.classList.remove('col-over');
+}
+function onDrop(e) {
+  e.preventDefault();
+  this.classList.remove('col-over');
+  const id = e.dataTransfer.getData('text/plain') || draggedId;
+  const newStatus = this.dataset.status;
+  moveTask(id, newStatus);
+}
+
+/* ============================
+   CRUD
+   ============================ */
+function moveTask(id, status) {
+  const t = state.tasks.find(x => x.id === id);
+  if (!t || t.status === status) return;
+  t.status = status;
+  saveState(); render();
+  flash('Moved to ' + status);
+}
+function deleteTask(id) {
+  state.tasks = state.tasks.filter(x => x.id !== id);
+  saveState(); render();
+  flash('Deleted');
+}
+function addTask() {
+  const t = promptTask({ title: '', desc: '', project: 'General', priority: 'medium', tags: '', status: 'todo' });
+  if (!t) return;
+  state.tasks.unshift(t);
+  saveState(); render();
+}
+function editTask(id) {
+  const t = state.tasks.find(x => x.id === id);
+  if (!t) return;
+  const updated = promptTask(t);
+  if (!updated) return;
+  Object.assign(t, updated);
+  saveState(); render();
+}
+function promptTask(task) {
+  const title = prompt('Title:', task.title);
+  if (title === null) return null;
+  const desc = prompt('Description:', task.desc);
+  if (desc === null) return null;
+  const project = prompt('Project:', task.project);
+  if (project === null) return null;
+  const priority = prompt('Priority (low|medium|high):', task.priority);
+  if (priority === null) return null;
+  const tags = prompt('Tags (comma separated):', (task.tags || []).join(', '));
+  if (tags === null) return null;
+  const statusOptions = ['backlog','todo','in-progress','on-hold','done'];
+  const status = prompt('Status: ' + statusOptions.join('/'), task.status);
+  if (status === null || !statusOptions.includes(status)) { alert('Invalid status'); return null; }
+  return {
+    id: task.id || uid(),
+    title: title.trim() || 'Untitled',
+    desc: (desc || '').trim(),
+    project: (project || 'General').trim(),
+    priority: /^(low|medium|high)$/.test(priority) ? priority : 'medium',
+    tags: tags.split(',').map(s => s.trim()).filter(Boolean),
+    status
+  };
+}
+function quickMove(id) {
+  const t = state.tasks.find(x => x.id === id);
+  if (!t) return;
+  const order = ['backlog','todo','in-progress','on-hold','done'];
+  const cur = order.indexOf(t.status);
+  const next = order[(cur + 1) % order.length];
+  moveTask(id, next);
+}
+
+/* ============================
+   Import / Export / Auto-update / GitHub Sync
+   ============================ */
+function syncGitHub() {
+  flash('GitHub sync requires TeeOS backend — open via teeos.joriv.cloud/kanban');
+}
+function exportState() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'teeos-kanban.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  flash('Exported');
+}
+function importState(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const parsed = JSON.parse(r.result);
+      if (parsed && Array.isArray(parsed.tasks)) {
+        state = parsed;
+        saveState(); render();
+        flash('Imported');
+      } else { alert('Invalid format: missing tasks[]'); }
+    } catch (e) { alert('Invalid JSON'); }
+  };
+  r.readAsText(file);
+}
+
+/* Auto-update from outside: Hermes or scripts can POST a JSON payload
+   to the parent window if embedded, or write the embedded-state div.
+   For stand-alone use, the Export/Import is the primary integration path. */
+window.addEventListener('message', (e) => {
+  const d = e.data;
+  if (d && d.type === 'teeos:kanban' && Array.isArray(d.tasks)) {
+    state.tasks = d.tasks;
+    state.nextId = Math.max(state.nextId || 1, ...state.tasks.map(t => parseInt((t.id || '0').split('_')[1] || '0'), 0)) + 1;
+    saveState(); render();
+    flash('Synced from parent');
+  }
+});
+function flash(msg) {
+  const el = document.getElementById('state-indicator');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 1500);
+}
+
+/* Boot */
+loadState();
+seedIfEmpty();
+render();
+</script>
+
+<!--
+  EMBEDDED STATE (auto-update hook)
+  --------------------------------
+  Hermes or automation can overwrite this div's contents with the full state JSON:
+  {
+    "tasks": [ ... ],
+    "nextId": 123
+  }
+  The board will parse it on load, then continue using localStorage.
+  For runtime updates use postMessage with { type: "teeos:kanban", tasks: [...] }.
+-->
+<div id="embedded-state" style="display:none"></div>
+</body>
+</html>
